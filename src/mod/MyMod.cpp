@@ -1,71 +1,57 @@
-#include "mod/MyMod.h"
+#pragma once
 
-#include <filesystem>
+#include <atomic>
+#include <chrono>
+#include <deque>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "mod/Config.h"
 
 #include <pl/Mod.hpp>
 
 namespace clange_me {
 
-ClangeMeMod &ClangeMeMod::instance() {
-    static ClangeMeMod instance;
-    return instance;
-}
+struct TrailSample {
+    float hiltX = 0.0f;
+    float hiltY = 0.0f;
+    float tipX = 0.0f;
+    float tipY = 0.0f;
+    std::chrono::steady_clock::time_point timestamp;
+};
 
-ClangeMeMod::ClangeMeMod() : mSelf(*ll::mod::NativeMod::current()) {}
+class ClangeMeMod {
+  public:
+    static ClangeMeMod &instance();
 
-bool ClangeMeMod::load() {
-    auto &self = getSelf();
-    self.getLogger().debug("Loading...");
+    ClangeMeMod();
 
-    std::error_code ec;
-    std::filesystem::create_directories(self.getDataDir(), ec);
-    if (ec) {
-        self.getLogger().error("Failed to create data directory {}: {}", self.getDataDir().string(),
-                               ec.message());
-        return false;
-    }
+    [[nodiscard]] ll::mod::NativeMod &getSelf() const { return mSelf; }
 
-    std::filesystem::create_directories(self.getConfigDir(), ec);
-    if (ec) {
-        self.getLogger().error("Failed to create config directory {}: {}",
-                               self.getConfigDir().string(), ec.message());
-        return false;
-    }
+    bool load();
+    bool enable();
+    bool disable();
+    bool unload();
 
-    mConfigFile.emplace();
-    if (!mConfigFile->load()) {
-        self.getLogger().warn("Failed to load typed config");
-        return false;
-    }
-    mConfig = mConfigFile->value();
+    void triggerSwingArc();
+    void togglePerspective();
+    void saveConfig();
 
-    self.getLogger().info("Loaded {} from {}", self.getName(), self.getModDir().string());
-    return true;
-}
+  private:
+    void registerModMenu();
+    void applyConfigValue(std::string_view key, std::string_view value);
 
-bool ClangeMeMod::enable() {
-    auto &self = getSelf();
-    self.getLogger().debug("Enabling...");
-    if (!mConfig.enabled) {
-        self.getLogger().info("clange_me is disabled by config");
-        return true;
-    }
+    ll::mod::NativeMod &mSelf;
+    ModConfig mConfig;
+    std::optional<pl::config::ConfigFile<ModConfig>> mConfigFile;
 
-    self.getLogger().info("Config message: {}", mConfig.message);
-    return true;
-}
-
-bool ClangeMeMod::disable() {
-    getSelf().getLogger().debug("Disabling...");
-    // Undo enable-time state here.
-    return true;
-}
-
-bool ClangeMeMod::unload() {
-    getSelf().getLogger().debug("Unloading...");
-    // Release load-time resources here.
-    mConfigFile.reset();
-    return true;
-}
+    std::mutex mTrailMutex;
+    std::deque<TrailSample> mTrailSamples;
+    std::atomic<bool> mIsThirdPerson{false};
+    std::atomic<float> mSwingPhase{0.0f};
+    bool mMenuRegistered = false;
+};
 
 } // namespace clange_me
